@@ -92,8 +92,13 @@ async function addTask(page, title) {
   await page.evaluate(`document.getElementById('title').value = ${JSON.stringify(title)}`);
   await page.click("save");
   await page.wait("!document.getElementById('editor').open");
-  await page.click("show-list");
+  await showList(page);
   await page.wait(`document.getElementById('entries').textContent.includes(${JSON.stringify(title)})`);
+}
+
+async function showList(page) {
+  await page.click("backup-summary");
+  await page.click("show-list");
 }
 
 async function downloadFile(page) {
@@ -139,7 +144,7 @@ export async function testOffline(chrome) {
         await page.wait(`JSON.parse(${storage}).entries[0].completed`);
         await page.send("Page.reload");
         await page.wait("document.querySelector('#add:enabled') && document.querySelector('#show-list')?.getAttribute('aria-pressed') === 'false'");
-        await page.click("show-list");
+        await showList(page);
         await page.wait(`document.getElementById('action-${record.id}')?.checked`);
         const file = await downloadFile(page);
         assert.deepEqual(file.data, JSON.parse(await page.evaluate(storage)));
@@ -149,7 +154,7 @@ export async function testOffline(chrome) {
         await page.openFile();
         assert.equal(await page.evaluate(storage), null);
         await restoreFile(page, backup.path);
-        await page.click("show-list");
+        await showList(page);
         await page.wait(`document.getElementById('action-${backup.data.entries[0].id}')?.checked`);
         assert.deepEqual(JSON.parse(await page.evaluate(storage)), backup.data);
       });

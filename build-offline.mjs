@@ -4,7 +4,9 @@ async function source(name) {
   return (await readFile(new URL(name, import.meta.url), "utf8")).replaceAll("\r\n", "\n");
 }
 
-const [page, styles, script] = await Promise.all([source("index.html"), source("planner.css"), source("planner.js")]);
+const [page, styles, script, flowers] = await Promise.all([
+  source("index.html"), source("planner.css"), source("planner.js"), readFile(new URL("planner-lilac.png", import.meta.url)),
+]);
 const stylesheet = '  <link rel="stylesheet" href="planner.css">';
 const externalScript = '  <script src="planner.js" defer></script>\n';
 if (!page.includes(stylesheet) || !page.includes(externalScript) || !page.includes("</body>")) {
@@ -15,7 +17,10 @@ if (/<\/style[\s/>]/i.test(styles) || /<\/script[\s/>]/i.test(script)) {
 }
 
 const offline = page
-  .replace(stylesheet, () => `  <style>\n${styles.trimEnd()}\n  </style>`)
+  .replace(stylesheet, () => {
+    const inlineStyles = styles.trimEnd().replaceAll('url("planner-lilac.png")', `url("data:image/png;base64,${flowers.toString("base64")}")`);
+    return `  <style>\n${inlineStyles}\n  </style>`;
+  })
   .replace(externalScript, "")
   .replace("</body>", () => `  <script>\n${script.trimEnd()}\n  </script>\n</body>`);
 

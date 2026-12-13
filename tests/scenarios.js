@@ -57,7 +57,7 @@ function stored() {
 }
 
 function listed() {
-  return [...view.document.querySelectorAll(".entry-title")].map((button) => button.textContent);
+  return [...byId("entries").querySelectorAll(".entry-title")].map((button) => button.textContent);
 }
 
 function titles(container) {
@@ -469,11 +469,12 @@ await scenario("На широком экране видна неделя, на �
     equal(visibleDays().length, 1, "На узком экране доступен только один день");
     equal(titles(visibleDays()[0]), "Запись на понедельник", "Видна запись выбранного дня");
     const next = byId("week-days").children[1].id;
-    click(next);
-    equal(visibleDays()[0].dataset.date, next.slice(4), "Выбор другого дня меняет видимый список");
+    click("next-week");
+    equal(visibleDays()[0].dataset.date, next.slice(4), "Стрелка меняет день в подробном виде");
     select("category-filter", "Дети");
     equal(view.document.documentElement.scrollWidth, view.document.documentElement.clientWidth, "Страница не прокручивается по горизонтали");
-    equal(byId(next).getBoundingClientRect().width >= 44, true, "День можно удобно выбрать на узком экране");
+    click("calendar-week");
+    equal(byId(next).getBoundingClientRect().width >= 44, true, "День можно удобно выбрать из недельного календаря");
   } finally {
     frame.width = "900";
     frame.height = "600";
@@ -493,6 +494,7 @@ await scenario("Обзор показывает выбранный день и �
     await until(() => view.innerWidth === 390, "Ширина страницы не изменилась");
     click("show-calendar");
     click("today");
+    click("calendar-week");
     const overview = byId("day-overview");
     const isShown = (id) => view.getComputedStyle(byId(id)).display !== "none";
     equal(isShown("week-overview"), true, "Календарь на телефоне открывает обзор недели");
@@ -501,9 +503,9 @@ await scenario("Обзор показывает выбранный день и �
     equal(isShown("day-overview"), true, "Нажатие на дату открывает обзор дня");
     equal(overview.querySelector(".overview-entries li").textContent.includes(meeting.title), true, "Время 08:00 входит в обзор");
     equal(overview.querySelectorAll(".overview-entries li").length, 1, "В обзоре только записи выбранного дня и времени");
-    click(`day-${second}`);
+    click("next-week");
     equal(overview.querySelector(".overview-entries li").textContent.includes("22:59"), true, "Показан вечер выбранного дня");
-    click(`day-${first}`);
+    click("previous-week");
     click("calendar-detail");
     equal(isShown("day-overview"), false, "При открытии подробностей обзор скрыт");
     equal(isShown("week-columns"), true, "Открылась полная сетка");
@@ -543,6 +545,7 @@ await scenario("В мобильной неделе запись открывае
     await until(() => view.innerWidth === 320, "Ширина страницы не изменилась");
     click("show-calendar");
     click("today");
+    click("calendar-week");
     const week = byId("week-overview");
     const taskMarker = byId(`week-entry-${task.id}`);
     const meetingMarker = byId(`week-entry-${meeting.id}`);
@@ -591,18 +594,96 @@ await scenario("В мобильной неделе запись открывае
   }
 });
 
+await scenario("Виды календаря листают свой период и открывают записи выбранного дня", async () => {
+  const today = "2028-02-28";
+  const leapDay = "2028-02-29";
+  setTestDate(today, 7);
+  const meeting = await addEntry("Пробная встреча в високосный день", { type: "meeting", date: leapDay, start: "14:00", category: "Дети" });
+  await addEntry("Повтор на каждый день", { date: today, start: "10:00", repeat: "daily" });
+  frame.width = "320";
+  try {
+    await until(() => view.innerWidth === 320, "Ширина страницы не изменилась");
+    click("show-calendar");
+    click("today");
+    equal(selectedDay(), today, "Сегодня открывает текущий день");
+    click("next-week");
+    equal(selectedDay(), leapDay, "В дневном виде стрелка листает день");
+    click("calendar-month");
+    const month = byId("month-overview");
+    equal(month.hidden, false, "Появилась сетка месяца");
+    equal(month.querySelectorAll(".month-day").length, 29, "Февраль високосного года содержит 29 дней");
+    equal(byId(`month-day-${leapDay}`).querySelector(".month-count").textContent, "2", "Ближайший повтор и встреча учтены в месяце");
+    select("category-filter", "Дети");
+    equal(byId(`month-day-${leapDay}`).querySelector(".month-count").textContent, "1", "Месяц учитывает фильтр");
+    click("next-week");
+    equal(month.querySelectorAll(".month-day").length, 31, "В месячном виде стрелка листает месяц");
+    equal(Boolean(byId("month-day-2028-03-01")), true, "Показан март");
+    click("previous-week");
+    click(`month-day-${leapDay}`);
+    equal(selectedDay(), leapDay, "Дата из месяца открывает выбранный день");
+    equal(month.hidden, true, "Месячный вид закрылся");
+    click("calendar-detail");
+    openEntry(meeting);
+    equal(byId("title").value, meeting.title, "Из выбранного дня открывается запись");
+    click("cancel");
+    click("calendar-week");
+    click("next-week");
+    equal(selectedDay(), "2028-03-07", "В недельном виде стрелка листает семь дней");
+    click("today");
+    equal(selectedDay(), today, "Сегодня возвращает к текущей дате");
+  } finally {
+    frame.width = "900";
+  }
+});
+
+await scenario("В дневном виде можно выполнить задачу, не открывая другие дни", async () => {
+  const today = "2028-03-07";
+  setTestDate(today, 7);
+  const task = await addEntry("Пробная задача сегодня", { date: today, start: "10:30" });
+  const tomorrow = await addEntry("Пробная задача в другом дне", { date: "2028-03-08", start: "11:30" });
+  frame.width = "390";
+  try {
+    await until(() => view.innerWidth === 390, "Ширина страницы не изменилась");
+    click("show-calendar");
+    click("today");
+    const displayed = (id) => view.getComputedStyle(byId(id)).display !== "none";
+    equal(displayed("week-days"), false, "Дневной вид скрывает полоску недели");
+    equal(displayed("week-overview"), false, "Дневной вид скрывает недельную сетку");
+    equal(displayed("month-overview"), false, "Дневной вид скрывает месяц");
+    equal(byId(`agenda-entry-${task.id}`).closest("li").textContent.includes("10:30"), true, "В расписании видно время задачи");
+    equal(byId(`agenda-entry-${tomorrow.id}`), null, "В расписании нет завтрашней задачи");
+    click(`agenda-action-${task.id}`);
+    await until(() => byId("day-progress-bar").value === 1, "Счётчик выполнения не обновился");
+    equal(byId("day-progress-bar").max, 1, "Счётчик учитывает только выбранный день");
+    equal(savedEntry(task).completed, true, "Галочка сохранена");
+    equal(savedEntry(tomorrow).completed, false, "Соседняя задача осталась открытой");
+    click("calendar-detail");
+    equal(byId("week-columns").querySelectorAll(".day-column").length, 1, "Подробная сетка показывает только один день");
+    click("calendar-week");
+    equal(displayed("week-days"), true, "В недельном виде видны дни недели");
+    equal(displayed("day-overview"), false, "Недельный вид скрывает расписание дня");
+    click("calendar-month");
+    equal(displayed("month-overview"), true, "В месячном виде показан месяц");
+    equal(displayed("week-days"), false, "В месячном виде полоска недели скрыта");
+  } finally {
+    frame.width = "900";
+  }
+});
+
 await scenario("Панель без даты следует фильтру, поддерживает выполнение и возврат", async () => {
   const children = await addEntry("Детское дело", { category: "Дети" });
   const ordinary = await addEntry("Обычное дело");
   await addEntry("Встреча без даты", { type: "meeting" });
   click("show-calendar");
+  click("backup-summary");
   click("undated-summary");
+  equal(byId("backup-menu").contains(byId("undated-panel")), true, "Задачи без даты доступны в меню");
   equal(byId("undated-panel").open, true, "Панель раскрылась");
   equal(byId("undated-entries").querySelectorAll(".entry").length, 2, "В панели только задачи без даты");
   select("category-filter", "Дети");
   equal(titles(byId("undated-entries")), children.title, "Фильтр оставил детскую задачу");
   equal(byId("undated-count").textContent.includes("1"), true, "Счётчик учитывает фильтр");
-  click(`action-${children.id}`);
+  click(`undated-action-${children.id}`);
   await until(() => !byId("undated-empty").hidden, "Выполненная задача осталась в панели");
   click("show-list");
   equal(titles(section("completed")), children.title, "Задача без даты появилась в выполненных");
@@ -610,14 +691,15 @@ await scenario("Панель без даты следует фильтру, по
   await until(() => !stored().entries.find(({ id }) => id === children.id).completed, "Задача не возвращена в открытые");
   click("show-calendar");
   equal(titles(byId("undated-entries")), children.title, "Открытая задача вернулась в панель");
-  equal(Boolean(byId(`entry-${ordinary.id}`)), false, "Посторонняя задача скрыта фильтром");
+  equal(Boolean(byId(`undated-entry-${ordinary.id}`)), false, "Посторонняя задача скрыта фильтром");
 });
 
 await scenario("Перенос через кнопку, запрет прошедшей даты и зачёркивание", async () => {
   const task = await addEntry("Пробная задача для переноса", { category: "Дети" });
   click("show-calendar");
+  click("backup-summary");
   click("undated-summary");
-  click(`move-${task.id}`);
+  click(`undated-move-${task.id}`);
   equal(byId("move-date").min, dateAround(), "Выбор даты начинается с текущего дня");
   fill("move-date", dateAround(-1));
   click("confirm-move");
@@ -647,9 +729,10 @@ await scenario("Перенос через кнопку, запрет проше�
 await scenario("Перетаскивание из панели и между днями, прошедший день недоступен", async () => {
   const task = await addEntry("Задача для мыши");
   click("show-calendar");
+  click("backup-summary");
   click("undated-summary");
   function dragTo(target) {
-    const row = byId(`entry-${task.id}`).closest("li");
+    const row = (byId(`undated-entry-${task.id}`) ?? byId(`entry-${task.id}`)).closest("li");
     equal(row.draggable, true, "Задачу можно перетаскивать");
     const dataTransfer = new view.DataTransfer();
     row.dispatchEvent(new view.DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer }));
@@ -663,6 +746,7 @@ await scenario("Перетаскивание из панели и между д�
   visibleError("drop-error");
   equal(stored().entries[0].date, null, "Перетаскивание в прошлое ничего не записало");
   click("today");
+  click("calendar-week");
   click("next-week");
   const [first, second] = [...byId("week-days").children].map((button) => button.id.slice(4));
   dragTo(byId(`day-${first}`));
@@ -932,6 +1016,7 @@ await scenario("Ежедневные и еженедельные серии пе
 
   click("show-calendar");
   click("today");
+  click("calendar-week");
   equal(Boolean(byId(occurrenceId(task, "2027-01-29"))), false, "До начала серии нет случаев");
   equal(Boolean(byId(occurrenceId(task, "2027-01-30"))), true, "Первый случай есть в день начала");
   equal(Boolean(byId(occurrenceId(task, "2027-01-31"))), true, "Ежедневный случай есть и на следующий день");
@@ -962,6 +1047,7 @@ await scenario("Список ограничивает открытые случ�
 
   click("show-calendar");
   click("today");
+  click("calendar-week");
   for (let week = 0; week < 5; week++) click("previous-week");
   equal(Boolean(byId(occurrenceId(task, "2027-02-07"))), true, "Старый открытый случай доступен в календаре");
   equal(Boolean(byId(occurrenceId(meeting, "2027-02-07"))), true, "Старая встреча доступна в календаре");

@@ -50,6 +50,7 @@ let savedDocument;
 let memoryOnly = false;
 let screen = "calendar";
 let selectedDate = localToday();
+let calendarMode = "week";
 let renamedCategoryId = null;
 let editedEntry;
 let pickerMonth;
@@ -366,7 +367,7 @@ function setCompletion(entry, completed) {
   return { ...series, completedDates };
 }
 
-function entryRows(entries, inCalendar, fallbackFocus = "add") {
+function entryRows(entries, inCalendar, { fallbackFocus = "add", prefix = "" } = {}) {
   const template = element("entry-row");
   return entries.map((entry) => {
     const source = entry.series ?? entry;
@@ -381,7 +382,7 @@ function entryRows(entries, inCalendar, fallbackFocus = "add") {
     } else {
       open.textContent = entry.title;
     }
-    open.id = rowId(entry, "entry");
+    open.id = prefix + rowId(entry, "entry");
     if (entry.series) open.setAttribute("aria-label", `Изменить серию «${entry.title}», ${displayDate(entry.date)}`);
     const edit = () => openEditor(source, { focusId: open.id });
     open.addEventListener("click", edit);
@@ -406,7 +407,7 @@ function entryRows(entries, inCalendar, fallbackFocus = "add") {
       action.checked = entry.completed;
       const taskLabel = entry.series ? `${entry.title}, ${displayDate(entry.date)}` : entry.title;
       action.setAttribute("aria-label", `Выполнена: ${taskLabel}`);
-      action.id = rowId(entry, "action");
+      action.id = prefix + rowId(entry, "action");
       action.addEventListener("change", async () => {
         const completed = action.checked;
         const entries = replaceEntry(setCompletion(entry, completed));
@@ -421,7 +422,7 @@ function entryRows(entries, inCalendar, fallbackFocus = "add") {
     if (canMove) {
       const move = row.querySelector(".entry-move");
       move.hidden = false;
-      move.id = `move-${entry.id}`;
+      move.id = `${prefix}move-${entry.id}`;
       move.setAttribute("aria-label", `Перенести: ${entry.title}`);
       move.addEventListener("click", () => openMoveDialog(entry));
     }
@@ -722,18 +723,14 @@ function renderDayOverview(entries) {
   timeline.style.setProperty("--overview-hours", OVERVIEW_END_HOUR - OVERVIEW_START_HOUR);
   timeline.append(hourLabels(OVERVIEW_START_HOUR, OVERVIEW_END_HOUR), timedRows(inRange, { first, last, overview: true }));
 
-  const notes = [];
-  const allDay = entries.length - timed.length;
-  const outside = timed.length - inRange.length;
-  if (allDay) notes.push(`Весь день — ${allDay}`);
-  if (outside) notes.push(`Вне обзора — ${outside}`);
   const overview = element("day-overview");
   overview.replaceChildren(timeline);
-  if (notes.length) {
-    const summary = document.createElement("p");
-    summary.className = "overview-summary";
-    summary.textContent = notes.join(" · ");
-    overview.append(summary);
+  if (entries.length) {
+    const agenda = document.createElement("ul");
+    agenda.className = "entries day-agenda";
+    agenda.setAttribute("aria-label", "Записи выбранного дня");
+    agenda.append(...entryRows(entries, true, { fallbackFocus: "today", prefix: "agenda-" }));
+    overview.append(agenda);
   }
 }
 
@@ -856,13 +853,100 @@ function renderWeekOverview(dates, entriesByDate) {
   appendWeekExtra(overview, dates, outside, "Вне обзора", "week-outside");
 }
 
-function renderCalendar(entries) {
+function renderMonthOverview(entries, today) {
+  const first = monthStart(selectedDate);
+  const next = monthStart(first, 1);
+  const last = next ? shiftDate(next, -1) : "9999-12-31";
+  const counts = new Map();
+  for (const { date, cancelled } of expandEntries(entries, first, last)) {
+    if (date && date >= first && date <= last && !cancelled) counts.set(date, (counts.get(date) ?? 0) + 1);
+  }
+  const content = document.createDocumentFragment();
+  for (const weekday of weekdays) {
+    const label = document.createElement("span");
+    label.className = "month-weekday";
+    label.textContent = weekday;
+    content.append(label);
+  }
+  const offset = (calendarDate(first).getUTCDay() + 6) % 7;
+  for (let index = 0; index < offset; index++) content.append(document.createElement("span"));
+  for (let date = first; date && date <= last; date = shiftDate(date, 1)) {
+    const button = document.createElement("button");
+    const number = document.createElement("span");
+    const count = counts.get(date) ?? 0;
+    button.id = `month-day-${date}`;
+    button.type = "button";
+    button.className = "month-day";
+    button.setAttribute("aria-label", `${dateFormat.format(calendarDate(date))}, записей: ${count}`);
+    button.setAttribute("aria-pressed", String(date === selectedDate));
+    if (date === today) button.setAttribute("aria-current", "date");
+    number.textContent = String(calendarDate(date).getUTCDate());
+    button.append(number);
+    if (count) {
+      const badge = document.createElement("span");
+      badge.className = "month-count";
+      badge.textContent = count > 99 ? "99+" : String(count);
+      button.append(badge);
+    }
+    const day = date;
+    button.addEventListener("click", () => {
+      setCalendarMode("day", day);
+      element("week-title").focus();
+    });
+    enableDayDrop(button, day);
+    content.append(button);
+  }
+  element("month-overview").replaceChildren(content);
+}
+
+function adjacentCalendarDate(direction) {
+  if (calendarMode === "month") return monthStart(selectedDate, direction);
+  if (calendarMode === "day") return shiftDate(selectedDate, direction);
+  const start = weekStart(selectedDate);
+  const shifted = shiftDate(start, direction * 7);
+  if (!shifted) return null;
+  return shiftDate(selectedDate, direction * 7) ?? "9999-12-31";
+}
+
+function renderUndated(entries) {
   const undated = entries.filter((entry) => entry.type === "task" && !entry.date && !entry.completed && !entry.cancelled).sort(withinDay);
   element("undated-count").textContent = `(${undated.length})`;
-  element("undated-entries").replaceChildren(...entryRows(undated, false, "undated-summary"));
+  element("undated-entries").replaceChildren(...entryRows(undated, false, { fallbackFocus: "undated-summary", prefix: "undated-" }));
   showMessage(element("undated-empty"), undated.length ? "" : categoryFilter.value
     ? "В этой категории нет открытых задач без даты."
     : "Открытых задач без даты пока нет.");
+}
+
+function renderDayProgress(entries) {
+  const tasks = entries.filter(({ type, cancelled }) => type === "task" && !cancelled);
+  element("day-progress").hidden = !tasks.length;
+  if (!tasks.length) return;
+  const completed = tasks.filter(({ completed }) => completed).length;
+  const bar = element("day-progress-bar");
+  bar.max = tasks.length;
+  bar.value = completed;
+  element("day-progress-label").textContent = `Выполнено ${completed} из ${tasks.length}`;
+}
+
+function renderCalendar(entries) {
+  const now = new Date();
+  const today = localToday(now);
+  const period = { week: ["Предыдущая неделя", "Следующая неделя"], day: ["Предыдущий день", "Следующий день"], month: ["Предыдущий месяц", "Следующий месяц"] }[calendarMode];
+  for (const [index, id] of ["previous-week", "next-week"].entries()) {
+    const button = element(id);
+    button.title = period[index];
+    button.setAttribute("aria-label", button.title);
+    button.disabled = !adjacentCalendarDate(index ? 1 : -1);
+  }
+  const monthly = calendarMode === "month";
+  const daily = calendarMode === "day";
+  if (!daily) element("day-progress").hidden = true;
+  element("month-overview").hidden = !monthly;
+  if (monthly) {
+    element("week-title").textContent = monthFormat.format(calendarDate(selectedDate));
+    renderMonthOverview(entries, today);
+    return;
+  }
   const start = weekStart(selectedDate);
   const dates = weekdays.map((_, index) => shiftDate(start, index));
   const last = dates.findLast(Boolean);
@@ -870,11 +954,8 @@ function renderCalendar(entries) {
   const entriesByDate = new Map(dates.map((date) => [date, []]));
   for (const entry of visible) entriesByDate.get(entry.date).push(entry);
   for (const dayEntries of entriesByDate.values()) dayEntries.sort(withinDay);
-  const now = new Date();
-  const today = localToday(now);
-  element("week-title").textContent = dateFormat.formatRange(calendarDate(start), calendarDate(last));
-  element("previous-week").disabled = !shiftDate(start, -1);
-  element("next-week").disabled = !shiftDate(start, 7);
+  element("week-title").textContent = calendarMode === "day" ? dateFormat.format(calendarDate(selectedDate))
+    : dateFormat.formatRange(calendarDate(start), calendarDate(last));
 
   const headers = document.createDocumentFragment();
   const columns = document.createDocumentFragment();
@@ -902,16 +983,19 @@ function renderCalendar(entries) {
     number.textContent = String(calendarDate(date).getUTCDate());
     button.append(day, number);
     button.addEventListener("click", () => {
-      selectedDate = date;
-      if (matchMedia("(width < 840px)").matches && !calendarView.classList.contains("show-calendar-details")) {
-        calendarView.classList.add("show-day-overview");
+      if (calendarMode === "week" && matchMedia("(width < 840px)").matches) {
+        setCalendarMode("day", date);
+        element("week-title").focus();
+      } else {
+        selectedDate = date;
+        renderScreen();
+        element(button.id).focus();
       }
-      renderScreen();
-      element(button.id).focus();
     });
     enableDayDrop(button, date);
     headers.append(button);
 
+    if (daily && !selected) continue;
     const column = document.createElement("div");
     column.className = "day-column";
     column.dataset.date = date;
@@ -921,7 +1005,10 @@ function renderCalendar(entries) {
     column.setAttribute("role", "group");
     enableDayDrop(column, date);
     const dayEntries = entriesByDate.get(date) ?? [];
-    if (selected) renderDayOverview(dayEntries);
+    if (daily) {
+      renderDayOverview(dayEntries);
+      renderDayProgress(dayEntries);
+    }
     const allDay = document.createElement("ul");
     allDay.className = "entries all-day-entries";
     allDay.append(...entryRows(dayEntries.filter((entry) => !entry.startTime), true));
@@ -933,13 +1020,15 @@ function renderCalendar(entries) {
   }
   element("week-days").replaceChildren(headers);
   element("week-columns").replaceChildren(columns);
-  renderWeekOverview(dates, entriesByDate);
-  showMessage(element("week-empty"), visible.length ? "" : emptyMessage("На этой неделе записей нет."));
+  if (!daily) renderWeekOverview(dates, entriesByDate);
+  const empty = daily ? !entriesByDate.get(selectedDate).length : !visible.length;
+  showMessage(element("week-empty"), empty ? emptyMessage(daily ? "В этот день записей нет." : "На этой неделе записей нет.") : "");
 }
 
 function renderScreen() {
   const filter = categoryFilter.value;
   const entries = filter ? state.entries.filter(({ categoryId }) => `category:${categoryId ?? ""}` === filter) : state.entries;
+  renderUndated(entries);
   if (screen === "calendar") renderCalendar(entries);
   else renderList(entries);
 }
@@ -953,19 +1042,32 @@ function showScreen(next) {
   element("show-list").setAttribute("aria-pressed", String(!calendar));
   element(calendar ? "entries" : "week-columns").replaceChildren();
   if (!calendar) {
-    element("undated-entries").replaceChildren();
     element("week-overview").replaceChildren();
     element("day-overview").replaceChildren();
+    element("month-overview").replaceChildren();
   }
   renderScreen();
 }
 
-function moveWeek(direction, control) {
-  const start = weekStart(selectedDate);
-  const shifted = shiftDate(start, direction * 7);
-  if (!shifted) return;
-  const weekday = (calendarDate(selectedDate).getUTCDay() + 6) % 7;
-  selectedDate = shiftDate(shifted, weekday) ?? "9999-12-31";
+function setCalendarMode(mode, date = selectedDate, detailed = false) {
+  calendarMode = mode;
+  selectedDate = date;
+  calendarView.dataset.calendarMode = mode;
+  calendarView.classList.toggle("show-day-overview", mode === "day");
+  calendarView.classList.toggle("show-calendar-details", detailed);
+  element("today").setAttribute("aria-pressed", String(mode === "day"));
+  element("calendar-week").setAttribute("aria-pressed", String(mode === "week"));
+  element("calendar-month").setAttribute("aria-pressed", String(mode === "month"));
+  const detail = element("calendar-detail");
+  detail.setAttribute("aria-expanded", String(detailed));
+  detail.textContent = detailed ? "К обзору" : "Подробно";
+  renderScreen();
+}
+
+function moveCalendar(direction, control) {
+  const next = adjacentCalendarDate(direction);
+  if (!next) return;
+  selectedDate = next;
   renderScreen();
   if (control.disabled) element("today").focus();
 }
@@ -1303,6 +1405,7 @@ function closeImport() {
 
 element("open-import").addEventListener("click", () => {
   if (saving) return;
+  closeBackupMenu();
   importText.value = "";
   element("import-example").value = importRequest();
   element("import-help").open = false;
@@ -1464,26 +1567,16 @@ element("restore-form").addEventListener("submit", async (event) => {
 });
 
 element("add").addEventListener("click", () => openEditor(null));
-element("show-calendar").addEventListener("click", () => showScreen("calendar"));
-element("show-list").addEventListener("click", () => showScreen("list"));
-element("calendar-detail").addEventListener("click", (event) => {
-  const expanded = calendarView.classList.toggle("show-calendar-details");
-  event.currentTarget.setAttribute("aria-expanded", String(expanded));
-  event.currentTarget.textContent = expanded ? "К обзору" : "Подробно";
+element("show-calendar").addEventListener("click", () => { closeBackupMenu(); showScreen("calendar"); });
+element("show-list").addEventListener("click", () => { closeBackupMenu(); showScreen("list"); });
+element("calendar-detail").addEventListener("click", () => {
+  setCalendarMode("day", selectedDate, !calendarView.classList.contains("show-calendar-details"));
 });
-element("calendar-week").addEventListener("click", () => {
-  calendarView.classList.remove("show-day-overview", "show-calendar-details");
-  const detail = element("calendar-detail");
-  detail.setAttribute("aria-expanded", "false");
-  detail.textContent = "Подробно";
-  detail.focus();
-});
-element("previous-week").addEventListener("click", (event) => moveWeek(-1, event.currentTarget));
-element("next-week").addEventListener("click", (event) => moveWeek(1, event.currentTarget));
-element("today").addEventListener("click", () => {
-  selectedDate = localToday();
-  renderScreen();
-});
+element("calendar-week").addEventListener("click", () => setCalendarMode("week"));
+element("calendar-month").addEventListener("click", () => setCalendarMode("month"));
+element("previous-week").addEventListener("click", (event) => moveCalendar(-1, event.currentTarget));
+element("next-week").addEventListener("click", (event) => moveCalendar(1, event.currentTarget));
+element("today").addEventListener("click", () => setCalendarMode("day", localToday()));
 categoryFilter.addEventListener("change", renderScreen);
 element("pick-date").addEventListener("click", () => {
   const date = normalizeDate(form.elements.date.value);
@@ -1527,6 +1620,7 @@ moveForm.addEventListener("submit", async (event) => {
   }
 });
 element("manage-categories").addEventListener("click", () => {
+  closeBackupMenu();
   renderCategoryManager();
   editCategory();
   categoryManager.showModal();

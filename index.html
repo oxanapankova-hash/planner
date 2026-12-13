@@ -12,46 +12,57 @@
     <header class="page-header toolbar">
       <h1>Планировщик</h1>
       <div class="page-actions">
+        <button id="add" class="primary" disabled><span class="add-symbol" aria-hidden="true">+</span><span class="add-label">Добавить</span></button>
         <details id="backup-menu" class="backup-menu">
-          <summary id="backup-summary">Резервная копия</summary>
+          <summary id="backup-summary">Меню</summary>
           <div class="backup-menu-actions">
+            <div class="workspace-toolbar" id="workspace-toolbar" hidden>
+              <nav class="view-switch" aria-label="Экраны планировщика">
+                <button id="show-calendar" type="button" aria-pressed="true" aria-controls="calendar-view">Календарь</button>
+                <button id="show-list" type="button" aria-pressed="false" aria-controls="list-view">Список</button>
+              </nav>
+              <div class="category-tools">
+                <label for="category-filter" class="visually-hidden">Фильтр по категории</label>
+                <select id="category-filter"></select>
+                <button id="manage-categories" type="button">Категории</button>
+              </div>
+              <details id="undated-panel" class="undated-panel">
+                <summary id="undated-summary">Без даты <span id="undated-count"></span></summary>
+                <div class="undated-content">
+                  <p id="undated-empty" class="empty-state" hidden></p>
+                  <ul id="undated-entries" class="entries"></ul>
+                </div>
+              </details>
+              <button id="open-import" type="button" aria-haspopup="dialog" disabled>Вставить из Codex</button>
+            </div>
             <button id="download-backup" type="button" disabled>Скачать копию</button>
             <button id="restore-backup" type="button" aria-haspopup="dialog" disabled>Восстановить из файла</button>
           </div>
         </details>
-        <button id="open-import" type="button" aria-haspopup="dialog" disabled>Вставить из Codex</button>
-        <button id="add" class="primary" disabled>Добавить</button>
       </div>
     </header>
-    <div class="workspace-toolbar toolbar" id="workspace-toolbar" hidden>
-      <nav class="view-switch" aria-label="Экраны планировщика">
-        <button id="show-calendar" type="button" aria-pressed="true" aria-controls="calendar-view">Календарь</button>
-        <button id="show-list" type="button" aria-pressed="false" aria-controls="list-view">Список</button>
-      </nav>
-      <div class="category-tools">
-        <label for="category-filter" class="visually-hidden">Фильтр по категории</label>
-        <select id="category-filter"></select>
-        <button id="manage-categories" type="button">Категории</button>
-      </div>
-    </div>
     <p id="offline-notice" class="offline-notice" role="status" hidden></p>
     <p id="status" role="status" hidden></p>
     <p id="storage-error" class="error" role="alert" hidden></p>
 
-    <section id="calendar-view" aria-labelledby="week-title" hidden>
-      <details id="undated-panel" class="undated-panel">
-        <summary id="undated-summary">Без даты <span id="undated-count"></span></summary>
-        <p id="undated-empty" class="empty-state" hidden></p>
-        <ul id="undated-entries" class="entries"></ul>
-      </details>
-      <header class="week-toolbar toolbar">
-        <h2 id="week-title" aria-live="polite"></h2>
-        <button id="calendar-week" class="calendar-week" type="button" aria-controls="week-overview">К неделе</button>
-        <div class="week-actions" role="group" aria-label="Выбор недели">
+    <section id="calendar-view" data-calendar-mode="week" aria-labelledby="week-title" hidden>
+      <header class="week-toolbar">
+        <div class="week-actions" role="group" aria-label="Период календаря">
           <button id="previous-week" type="button" aria-label="Предыдущая неделя" title="Предыдущая неделя">←</button>
-          <button id="today" type="button">Сегодня</button>
+          <div class="calendar-modes" role="group" aria-label="Вид календаря">
+            <button id="today" type="button" aria-pressed="false">Сегодня</button>
+            <button id="calendar-week" type="button" aria-pressed="true">Неделя</button>
+            <button id="calendar-month" type="button" aria-pressed="false">Месяц</button>
+          </div>
           <button id="next-week" type="button" aria-label="Следующая неделя" title="Следующая неделя">→</button>
+        </div>
+        <div class="period-row">
+          <h2 id="week-title" aria-live="polite" tabindex="-1"></h2>
           <button id="calendar-detail" class="calendar-detail" type="button" aria-controls="week-columns" aria-expanded="false">Подробно</button>
+          <div id="day-progress" class="day-progress" hidden>
+            <label id="day-progress-label" for="day-progress-bar"></label>
+            <progress id="day-progress-bar" max="1" value="0"></progress>
+          </div>
         </div>
       </header>
       <p class="calendar-hint">Щёлкните по свободному времени, чтобы добавить запись.</p>
@@ -59,8 +70,9 @@
       <p id="drop-error" class="error" role="alert" hidden></p>
       <div id="week-days" class="week-grid" role="group" aria-label="Дни недели"></div>
       <div id="week-overview" class="week-overview" role="group" aria-label="Обзор недели с 08:00 до 23:00"></div>
-      <div id="day-overview" class="day-overview" role="group" aria-label="Обзор дня с 08:00 до 23:00"></div>
+      <div id="day-overview" class="day-overview" role="group" aria-label="Расписание выбранного дня"></div>
       <div id="week-columns" class="week-grid week-columns"></div>
+      <div id="month-overview" class="month-overview" role="group" aria-label="Дни месяца" hidden></div>
     </section>
 
     <section id="list-view" aria-labelledby="list-title" hidden>
