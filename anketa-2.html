@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Анкета о первой версии планировщика</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.6 system-ui, sans-serif;
+      color: #23332d;
+      background: #f1f5ef;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 46rem; margin: auto; padding: 2rem 1rem 3rem; }
+    h1 { margin: 0; font-size: clamp(1.9rem, 5vw, 2.8rem); line-height: 1.15; }
+    header { margin-bottom: 1.75rem; }
+    header p { margin: .65rem 0 0; }
+    #storage-status { color: #42584c; font-size: .9rem; }
+    .question {
+      margin: 0 0 1rem;
+      padding: 1rem 1.2rem;
+      background: #fff;
+      border: 1px solid #ccd9cf;
+      border-radius: .75rem;
+    }
+    fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+    legend { margin-bottom: .6rem; padding: 0; font-weight: 700; }
+    .choice { display: flex; align-items: baseline; gap: .55rem; padding: .3rem 0; cursor: pointer; }
+    input[type="radio"] { margin: 0; accent-color: #235d46; }
+    .recommended {
+      display: inline-block;
+      padding: 0 .45rem;
+      border-radius: .4rem;
+      background: #e4f1e7;
+      color: #20533c;
+      font-size: .85rem;
+    }
+    .palette { display: flex; gap: .3rem; margin-top: .2rem; }
+    .palette span { width: 1.65rem; height: .85rem; border: 1px solid #87978b; border-radius: .2rem; }
+
+    .comment-label { display: block; margin-top: .75rem; font-size: .9rem; }
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 3.25rem;
+      margin-top: .25rem;
+      padding: .55rem .65rem;
+      resize: vertical;
+      font: inherit;
+      color: inherit;
+      background: #fff;
+      border: 1px solid #91a599;
+      border-radius: .4rem;
+    }
+    button {
+      padding: .6rem 1rem;
+      border: 0;
+      border-radius: .5rem;
+      background: #235d46;
+      color: #fff;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:hover { background: #174735; }
+    :focus-visible { outline: 2px solid #235d46; outline-offset: 3px; }
+    #copy-status { margin: .6rem 0 0; }
+    #copy-status:empty { display: none; }
+    #copy-fallback { min-height: 12rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Анкета о первой версии планировщика</h1>
+      <p>Выберите один вариант в каждом вопросе. Комментарии можно оставить пустыми.</p>
+      <p>Здесь пять уточнений о первой версии. Повторять ответы из предыдущей анкеты не нужно.</p>
+      <p id="storage-status" role="status"></p>
+      <noscript><p>Для сохранения и копирования ответов нужен JavaScript.</p></noscript>
+    </header>
+    <form id="survey">
+      <div id="questions"></div>
+      <button type="submit">Я ответил на всё</button>
+      <p id="copy-status" role="status"></p>
+      <div id="manual-copy" hidden>
+        <label for="copy-fallback">Текст ответов для ручного копирования</label>
+        <textarea id="copy-fallback" readonly></textarea>
+      </div>
+    </form>
+  </main>
+  <script>
+    const questions = [
+      {
+        "id": "sync-scope",
+        "title": "Когда и как нужна синхронизация компьютера и телефона?",
+        "options": [
+          "В первой версии переносить данные файлом. Автоматическую синхронизацию через облачный сервис добавить потом, когда выберем сервис",
+          "Автоматическая синхронизация через интернет нужна уже в первой версии. Готова отдельно согласовать облачный сервис",
+          "Автоматическая синхронизация через домашний компьютер. Достаточно, чтобы она работала при включённом компьютере и общем Wi-Fi. Срок уточню в комментарии",
+          "Хватит ручного переноса через файл, автоматическая синхронизация больше не нужна"
+        ],
+        "recommended": 0
+      },
+      {
+        "id": "opening-view",
+        "title": "Что должно открываться первым?",
+        "options": [
+          "Список с делами на сегодня и ближайшими записями",
+          "Календарь текущей недели",
+          "Тот экран, который был открыт в прошлый раз. При первом запуске — список"
+        ],
+        "recommended": 0
+      },
+      {
+        "id": "mobile-week",
+        "title": "Как смотреть календарь недели на телефоне?",
+        "options": [
+          "Полоска из семи дней, под ней — записи выбранного дня",
+          "Вертикальный список всех семи дней с записями, который можно прокручивать",
+          "Семь колонок, как на компьютере, с прокруткой в сторону"
+        ],
+        "recommended": 0
+      },
+      {
+        "id": "series-edit",
+        "title": "Что можно делать с одним повтором, например с кружком в ближайший вторник?",
+        "options": [
+          "Отмечать конкретную задачу выполненной. Перенос или пропуск отдельного случая добавить потом",
+          "Сразу разрешить перенос или пропуск одного случая, сохраняя остальные даты серии"
+        ],
+        "recommended": 0
+      },
+      {
+        "id": "appearance",
+        "title": "Какое оформление вам ближе?",
+        "options": [
+          "Спокойное светлое. Кремовый фон, зелёные акценты, свободные отступы",
+          "Деловое и компактное. Белый фон, серые границы, синие акценты, больше записей на экране",
+          "Мягкое цветное. Светлый фон, пастельные отметки категорий и округлые карточки"
+        ],
+        "recommended": 0,
+        "palettes": [
+          [
+            "#f6f1e5",
+            "#dbe7d8",
+            "#275c43"
+          ],
+          [
+            "#ffffff",
+            "#dce2eb",
+            "#244fb5"
+          ],
+          [
+            "#f9f4fc",
+            "#f6d5dc",
+            "#d8e6ff"
+          ]
+        ]
+      }
+    ];
+
+    const storageKey = "planner-planning-survey-v1";
+    const form = document.querySelector("#survey");
+    const storageStatus = document.querySelector("#storage-status");
+    const copyStatus = document.querySelector("#copy-status");
+    const manualCopy = document.querySelector("#manual-copy");
+    const output = document.querySelector("#copy-fallback");
+
+    function renderQuestion(question, index) {
+      const card = document.createElement("section");
+      card.className = "question";
+      const group = document.createElement("fieldset");
+      const legend = document.createElement("legend");
+      legend.textContent = `${index + 1}. ${question.title}`;
+      group.append(legend);
+
+      question.options.forEach((option, optionIndex) => {
+        const label = document.createElement("label");
+        label.className = "choice";
+        const radio = document.createElement("input");
+        radio.type = "radio";
+        radio.name = question.id;
+        radio.value = option;
+        radio.required = true;
+        const caption = document.createElement("span");
+        caption.textContent = option;
+        if (optionIndex === question.recommended) {
+          const badge = document.createElement("span");
+          badge.className = "recommended";
+          badge.textContent = "советую";
+          caption.append(" ", badge);
+        }
+        if (question.palettes) {
+          const palette = document.createElement("span");
+          palette.className = "palette";
+          palette.setAttribute("aria-hidden", "true");
+          for (const color of question.palettes[optionIndex]) {
+            const swatch = document.createElement("span");
+            swatch.style.backgroundColor = color;
+            palette.append(swatch);
+          }
+          caption.append(palette);
+        }
+
+        label.append(radio, caption);
+        group.append(label);
+      });
+
+      const comment = document.createElement("label");
+      comment.className = "comment-label";
+      comment.textContent = "Комментарий (по желанию)";
+      const textarea = document.createElement("textarea");
+      textarea.name = `${question.id}-comment`;
+      textarea.rows = 2;
+      comment.append(textarea);
+      group.append(comment);
+      card.append(group);
+      return card;
+    }
+
+    document.querySelector("#questions").append(...questions.map(renderQuestion));
+
+    function restoreAnswers() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(storageKey)) ?? {};
+        for (const control of form.querySelectorAll("[name]")) {
+          const value = saved[control.name];
+          if (control.type === "radio") {
+            control.checked = control.value === value;
+          } else if (typeof value === "string") {
+            control.value = value;
+          }
+        }
+        storageStatus.textContent = "Ответы сохраняются в этом браузере.";
+      } catch {
+        storageStatus.textContent = "Не удалось загрузить сохранённые ответы.";
+      }
+    }
+
+    function saveAnswers(formData) {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(formData)));
+        storageStatus.textContent = "Ответы сохранены в этом браузере.";
+      } catch {
+        storageStatus.textContent = "Браузер не смог сохранить ответы. Скопируйте их перед закрытием страницы.";
+      }
+    }
+
+    restoreAnswers();
+    form.addEventListener("input", () => {
+      saveAnswers(new FormData(form));
+      copyStatus.textContent = "";
+      manualCopy.hidden = true;
+    });
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const formData = new FormData(form);
+      saveAnswers(formData);
+      const answers = questions.map((question, index) => {
+        const comment = formData.get(`${question.id}-comment`).trim();
+        return [
+          `${index + 1}. ${question.title}`,
+          `Ответ: ${formData.get(question.id)}`,
+          comment ? `Комментарий: ${comment}` : ""
+        ].filter(Boolean).join("\n");
+      });
+      const text = ["Анкета о первой версии планировщика", ...answers].join("\n\n");
+
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        manualCopy.hidden = false;
+        output.value = text;
+        output.focus();
+        output.select();
+        try {
+          if (!document.execCommand("copy")) throw new Error();
+        } catch {
+          copyStatus.textContent = "Автокопирование недоступно. Нажмите Ctrl+C или скопируйте выделенный текст через меню.";
+          return;
+        }
+        form.querySelector("button").focus();
+      }
+      manualCopy.hidden = true;
+      copyStatus.textContent = "Ответы скопированы. Вставьте их в чат одним сообщением.";
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Планировщик</title>
+  <link rel="stylesheet" href="planner.css">
+  <script src="planner.js" defer></script>
+</head>
+<body>
+  <main>
+    <header class="page-header toolbar">
+      <h1>Планировщик</h1>
+      <div class="page-actions">
+        <details id="backup-menu" class="backup-menu">
+          <summary id="backup-summary">Резервная копия</summary>
+          <div class="backup-menu-actions">
+            <button id="download-backup" type="button" disabled>Скачать копию</button>
+            <button id="restore-backup" type="button" aria-haspopup="dialog" disabled>Восстановить из файла</button>
+          </div>
+        </details>
+        <button id="open-import" type="button" aria-haspopup="dialog" disabled>Вставить из Codex</button>
+        <button id="add" class="primary" disabled>Добавить</button>
+      </div>
+    </header>
+    <div class="workspace-toolbar toolbar" id="workspace-toolbar" hidden>
+      <nav class="view-switch" aria-label="Экраны планировщика">
+        <button id="show-calendar" type="button" aria-pressed="true" aria-controls="calendar-view">Календарь</button>
+        <button id="show-list" type="button" aria-pressed="false" aria-controls="list-view">Список</button>
+      </nav>
+      <div class="category-tools">
+        <label for="category-filter" class="visually-hidden">Фильтр по категории</label>
+        <select id="category-filter"></select>
+        <button id="manage-categories" type="button">Категории</button>
+      </div>
+    </div>
+    <p id="offline-notice" class="offline-notice" role="status" hidden></p>
+    <p id="status" role="status" hidden></p>
+    <p id="storage-error" class="error" role="alert" hidden></p>
+
+    <section id="calendar-view" aria-labelledby="week-title" hidden>
+      <details id="undated-panel" class="undated-panel">
+        <summary id="undated-summary">Без даты <span id="undated-count"></span></summary>
+        <p id="undated-empty" class="empty-state" hidden></p>
+        <ul id="undated-entries" class="entries"></ul>
+      </details>
+      <header class="week-toolbar toolbar">
+        <h2 id="week-title" aria-live="polite"></h2>
+        <button id="calendar-week" class="calendar-week" type="button" aria-controls="week-overview">К неделе</button>
+        <div class="week-actions" role="group" aria-label="Выбор недели">
+          <button id="previous-week" type="button" aria-label="Предыдущая неделя" title="Предыдущая неделя">←</button>
+          <button id="today" type="button">Сегодня</button>
+          <button id="next-week" type="button" aria-label="Следующая неделя" title="Следующая неделя">→</button>
+          <button id="calendar-detail" class="calendar-detail" type="button" aria-controls="week-columns" aria-expanded="false">Подробно</button>
+        </div>
+      </header>
+      <p class="calendar-hint">Щёлкните по свободному времени, чтобы добавить запись.</p>
+      <p id="week-empty" class="empty-state" hidden></p>
+      <p id="drop-error" class="error" role="alert" hidden></p>
+      <div id="week-days" class="week-grid" role="group" aria-label="Дни недели"></div>
+      <div id="week-overview" class="week-overview" role="group" aria-label="Обзор недели с 08:00 до 23:00"></div>
+      <div id="day-overview" class="day-overview" role="group" aria-label="Обзор дня с 08:00 до 23:00"></div>
+      <div id="week-columns" class="week-grid week-columns"></div>
+    </section>
+
+    <section id="list-view" aria-labelledby="list-title" hidden>
+      <h2 id="list-title" class="visually-hidden">Список</h2>
+      <p id="empty" class="empty-state" hidden></p>
+      <div id="entries" class="list-groups"></div>
+    </section>
+  </main>
+
+  <dialog id="restore-dialog" aria-labelledby="restore-title">
+    <form id="restore-form" novalidate>
+      <h2 id="restore-title">Восстановить из файла</h2>
+      <label for="restore-file">Файл резервной копии</label>
+      <input id="restore-file" type="file" accept=".json,application/json" aria-describedby="restore-error" autofocus>
+      <p id="restore-error" class="error" role="alert" hidden></p>
+      <section id="restore-preview" class="restore-preview" aria-labelledby="restore-preview-title" hidden>
+        <h3 id="restore-preview-title">Содержимое копии</h3>
+        <p id="restore-filename"></p>
+        <p id="restore-count" role="status" tabindex="-1"></p>
+        <p>Восстановление заменит текущие записи и категории данными из файла. Независимые изменения на разных устройствах не объединяются.</p>
+        <button id="download-before-restore" type="button" hidden>Скачать текущую копию</button>
+        <p id="restore-save-error" class="error" role="alert" hidden></p>
+      </section>
+      <footer class="actions">
+        <button id="confirm-restore" type="submit" class="primary" disabled hidden>Заменить мои данные</button>
+        <button id="cancel-restore" type="button">Отмена</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="import-dialog" class="import-dialog" aria-labelledby="import-title">
+    <form id="import-form" novalidate>
+      <h2 id="import-title">Вставить из Codex</h2>
+      <p id="import-hint" class="hint">Вставьте ответ Codex с записями в формате JSON и нажмите «Проверить».</p>
+      <details id="import-help" class="import-help">
+        <summary>Пример и запрос для Codex</summary>
+        <label class="visually-hidden" for="import-example">Пример запроса</label>
+        <textarea id="import-example" rows="6" readonly spellcheck="false"></textarea>
+        <button id="copy-import-example" type="button">Скопировать запрос</button>
+        <p id="import-copy-status" class="hint" role="status" hidden></p>
+      </details>
+
+      <label for="import-text">Записи из Codex</label>
+      <textarea id="import-text" rows="6" spellcheck="false" aria-describedby="import-hint import-errors" autofocus></textarea>
+      <ul id="import-errors" class="error import-errors" role="alert" hidden></ul>
+
+      <section id="import-preview" class="import-preview" aria-labelledby="import-preview-title" hidden>
+        <h3 id="import-preview-title">Предпросмотр</h3>
+        <p id="import-count" tabindex="-1" role="status"></p>
+        <p id="import-categories" class="hint" hidden></p>
+        <div id="import-new" hidden>
+          <h4>К добавлению</h4>
+          <ul id="import-new-list" class="import-list"></ul>
+        </div>
+        <div id="import-duplicates" hidden>
+          <h4>Пропущенные дубликаты</h4>
+          <ul id="import-duplicate-list" class="import-list"></ul>
+        </div>
+        <p id="import-save-error" class="error" role="alert" hidden></p>
+      </section>
+      <footer class="actions import-actions">
+        <button id="check-import" type="submit" class="primary">Проверить</button>
+        <button id="apply-import" type="button" class="primary" disabled hidden>Добавить записи</button>
+        <button id="close-import" type="button">Отмена</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="entry-form" novalidate>
+      <h2 id="editor-title"></h2>
+      <p id="editor-state" class="entry-state" hidden></p>
+      <label for="type">Тип</label>
+      <select id="type" name="type">
+        <option value="task">Задача</option>
+        <option value="meeting">Встреча</option>
+        <option value="event">Мероприятие</option>
+      </select>
+
+      <label for="title">Название</label>
+      <input id="title" name="title" required aria-describedby="title-error" autofocus>
+      <p id="title-error" class="error" hidden></p>
+
+      <label for="entry-category">Категория</label>
+      <select id="entry-category" name="categoryId"></select>
+
+      <label for="date"><span id="date-label">Дата</span> <span id="date-optional" class="optional">(необязательно)</span></label>
+      <div class="date-field">
+        <input id="date" name="date" placeholder="ДД.ММ.ГГГГ" aria-describedby="date-hint date-error">
+        <button id="pick-date" type="button" aria-haspopup="dialog">Выбрать дату</button>
+      </div>
+      <p id="date-hint" class="hint">Например, 05.02.2027.</p>
+      <p id="date-error" class="error" hidden></p>
+
+      <label for="repeat">Повтор</label>
+      <select id="repeat" name="repeat" aria-describedby="repeat-hint">
+        <option value="none">Без повтора</option>
+        <option value="daily">Каждый день</option>
+        <option value="weekly">Каждую неделю</option>
+      </select>
+      <p id="repeat-hint" class="hint" hidden>Дата задаёт первый случай серии.</p>
+
+      <div id="times" class="times" hidden>
+        <div>
+          <label for="start-time">Начало</label>
+          <input id="start-time" name="startTime" type="time" step="60" aria-describedby="start-time-error">
+          <p id="start-time-error" class="error" hidden></p>
+        </div>
+        <div id="end-time-field">
+          <label for="end-time">Окончание</label>
+          <input id="end-time" name="endTime" type="time" step="60" aria-describedby="end-time-error">
+          <p id="end-time-error" class="error" hidden></p>
+        </div>
+      </div>
+
+      <label for="note">Заметка <span class="optional">(необязательно)</span></label>
+      <textarea id="note" name="note" rows="3" aria-describedby="note-error"></textarea>
+      <p id="note-error" class="error" hidden></p>
+      <p id="save-error" class="error" role="alert" hidden></p>
+      <footer class="actions">
+        <button id="save" class="primary" type="submit">Сохранить</button>
+        <button id="cancel" type="button">Отмена</button>
+        <button id="move-record" type="button" hidden>Перенести</button>
+        <button id="cancel-record" type="button" hidden>Отменить запись</button>
+        <button id="remove" class="danger" type="button" hidden>Удалить</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="date-picker" class="date-picker" aria-labelledby="picker-month">
+    <div class="toolbar picker-header">
+      <button id="picker-prev" type="button" aria-label="Предыдущий месяц">←</button>
+      <h2 id="picker-month" aria-live="polite"></h2>
+      <button id="picker-next" type="button" aria-label="Следующий месяц">→</button>
+    </div>
+    <div id="picker-days" class="picker-days"></div>
+    <div class="actions">
+      <button id="picker-today" type="button">Сегодня</button>
+      <button id="picker-close" type="button">Закрыть</button>
+    </div>
+  </dialog>
+
+  <dialog id="move-dialog" aria-labelledby="move-title" aria-describedby="move-task-name">
+    <form id="move-form" novalidate>
+      <h2 id="move-title">Перенести запись</h2>
+      <p id="move-task-name" class="move-task-name"></p>
+      <label for="move-date">Новая дата</label>
+      <input id="move-date" type="date" max="9999-12-31" required aria-describedby="move-error" autofocus>
+      <div id="move-time-field" hidden>
+        <label for="move-time">Начало <span class="optional">(необязательно)</span></label>
+        <input id="move-time" type="time" step="60" aria-describedby="move-error">
+      </div>
+      <p id="move-error" class="error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="confirm-move" class="primary" type="submit">Перенести</button>
+        <button id="cancel-move" type="button">Отмена</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="category-manager" aria-labelledby="category-manager-title">
+    <h2 id="category-manager-title">Категории</h2>
+    <ul id="category-list" class="entries category-list"></ul>
+    <form id="category-form" novalidate>
+      <label id="category-name-label" for="category-name">Новая категория</label>
+      <input id="category-name" name="categoryName" required aria-describedby="category-error" autofocus>
+      <p id="category-error" class="error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="save-category" class="primary" type="submit">Создать</button>
+        <button id="cancel-rename" type="button" hidden>Отменить переименование</button>
+        <button id="close-categories" type="button">Закрыть</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="week-records" aria-labelledby="week-records-title">
+    <h2 id="week-records-title"></h2>
+    <ul id="week-record-options" class="entries"></ul>
+    <form method="dialog" class="actions">
+      <button>Закрыть</button>
+    </form>
+  </dialog>
+
+  <dialog id="confirmation" aria-labelledby="confirm-title" aria-describedby="confirm-detail">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-detail"></p>
+    <form method="dialog" class="actions">
+      <button id="keep" autofocus>Отмена</button>
+      <button id="confirm" class="danger" type="button"></button>
+    </form>
+  </dialog>
+
+  <template id="entry-row">
+    <li class="entry">
+      <div>
+        <button class="entry-title" type="button"></button>
+        <p class="entry-details"></p>
+      </div>
+      <div class="entry-buttons" hidden>
+        <label class="completion-control" hidden><input class="entry-action" type="checkbox"></label>
+        <button class="entry-move" type="button" hidden>Перенести</button>
+      </div>
+    </li>
+  </template>
+</body>
+</html>
